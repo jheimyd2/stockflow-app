@@ -710,6 +710,7 @@ function commit(text,topicKey,item,opts){
     status:"preparado"
   });
   state.outbox=state.outbox.slice(0,60);
+  sendToBot(state.outbox[0],true);
   lastUndoId=entry.undo?entry.id:null;
   save();renderAll();
   if(!opts.silent)toast(text,!!entry.undo);
@@ -986,12 +987,23 @@ function renderTelegram(){
     });
   });
 }
-function sendToBot(m){
-  var payload=JSON.stringify({app:"StockFlow",type:"group_message",topic:m.topic,caption:m.caption.slice(0,3000),hasPhoto:!!m.photo,at:m.at});
-  if(tg&&tg.sendData){
-    try{tg.sendData(payload);m.status="enviado al bot";save();renderTelegram();toast("Enviado a "+state.settings.bot+" para el topic “"+m.topic+"”.");return}catch(e){}
-  }
-  copyText(m.caption,"Estás fuera de Telegram: mensaje copiado para pegarlo en “"+m.topic+"”.");
+var ENGINE_URL="https://grpkajqzhiohaewhqgyh.supabase.co/functions/v1/stockflow-bot/event";
+function typeForTopic(topic){
+  if(topic===TOPICS.fotos)return "foto";
+  if(topic===TOPICS.alertas)return "alerta";
+  if(topic===TOPICS.movimientos)return "movimiento";
+  return "movimiento";
+}
+function sendToBot(m,silent){
+  var body={app:"StockFlow",type:typeForTopic(m.topic),topic:m.topic,text:m.caption.slice(0,3000),caption:m.caption.slice(0,1024),at:m.at};
+  if(m.photo&&m.photo.indexOf("data:")===0)body.photo_base64=m.photo;
+  fetch(ENGINE_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)})
+    .then(function(r){return r.json()})
+    .then(function(out){
+      if(out&&out.ok){m.status="publicado en el grupo";if(out.file_id)m.fileId=out.file_id;save();renderTelegram();if(!silent)toast("Publicado en el topic “"+m.topic+"” del grupo.");}
+      else{m.status="preparado (motor sin responder)";save();renderTelegram();if(!silent)toast("El motor no respondió. El mensaje quedó preparado.");}
+    })
+    .catch(function(){m.status="preparado (sin conexión)";save();renderTelegram();});
 }
 function copyText(text,okMsg){
   function done(){toast(okMsg)}
